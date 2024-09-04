@@ -1,9 +1,7 @@
-import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
-from tkinter.scrolledtext import ScrolledText
+import sys
 import threading
 import time
-from tkinter import ttk, filedialog, messagebox, Canvas, Scrollbar
+import random
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
@@ -12,8 +10,13 @@ from selenium.webdriver.edge.service import Service as EdgeService
 from selenium.webdriver.edge.options import Options as EdgeOptions
 from selenium.webdriver import Edge
 from openpyxl import load_workbook
-import random
 from selenium.common.exceptions import NoSuchElementException, TimeoutException
+from PyQt6.QtWidgets import (
+    QApplication, QMainWindow, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QTextEdit,
+    QLineEdit, QProgressBar, QFileDialog, QWidget, QMessageBox, QGroupBox
+)
+from PyQt6.QtGui import QPalette, QColor, QFont
+from PyQt6.QtCore import Qt
 
 class WhatsAppBot:
     def __init__(self, gui):
@@ -32,18 +35,15 @@ class WhatsAppBot:
 
     def connect_to_whatsapp(self):
         try:
-            print("Connecting to WhatsApp...")
             edge_options = EdgeOptions()
-            edge_options.use_chromium = True  # Use Chromium engine for Edge
+            edge_options.use_chromium = True
             edge_service = EdgeService(executable_path="msedgedriver.exe")
             self.driver = Edge(options=edge_options, service=edge_service)
             self.driver.get("https://web.whatsapp.com/")
             self.gui.log("Please scan the QR code to connect to WhatsApp.")
-            print("WhatsApp Web opened in Edge.")
             return True
         except Exception as e:
             self.gui.log(f"Failed to connect to WhatsApp: {e}")
-            print(f"Failed to connect to WhatsApp: {e}")
             return False
 
     def send_messages(self, message_template, min_delay, max_delay):
@@ -59,7 +59,6 @@ class WhatsAppBot:
             name, phone_number = row
             message = message_template.format(name=name)
 
-            # Search for the contact by phone number
             try:
                 search_box = WebDriverWait(self.driver, 10).until(
                     EC.presence_of_element_located((By.XPATH, '//div[@contenteditable="true"][@data-tab="3"]'))
@@ -72,12 +71,9 @@ class WhatsAppBot:
                 continue
 
             try:
-                # Find the message input field by class name and send the modified message
                 message_input = WebDriverWait(self.driver, 10).until(
                     EC.presence_of_element_located((By.CLASS_NAME, '_3Uu1_'))
                 )
-
-                # Press Enter to send the message
                 message_input.send_keys(message)
                 message_input.send_keys(Keys.RETURN)
 
@@ -86,150 +82,185 @@ class WhatsAppBot:
                 progress = (count / total_messages) * 100
                 self.gui.update_progress(progress)
 
-                # Wait for a random time between min_delay and max_delay
                 time.sleep(random.uniform(min_delay, max_delay))
 
             except (NoSuchElementException, TimeoutException) as e:
                 self.gui.log(f"Error sending message to {phone_number}: {e}")
 
-            # Clear the search box for the next iteration
             search_box.clear()
 
         self.gui.log("All messages sent.")
         self.gui.update_progress(100)
 
-class FancyButton(tk.Canvas):
-    def __init__(self, parent, text="", command=None, **kwargs):
-        super().__init__(parent, height=40, width=150, highlightthickness=0, **kwargs)
-        self.command = command
-        self.is_pressed = False
-        self.button = self.create_rectangle(10, 10, 140, 40, outline="", fill="#4CAF50", tags="button")
-        self.text = self.create_text(75, 25, text=text, font=('Arial', 12), fill="white", tags="button")
-        self.tag_bind("button", "<ButtonPress-1>", self.on_press)
-        self.tag_bind("button", "<ButtonRelease-1>", self.on_release)
-        self.tag_bind("button", "<Enter>", self.on_enter)
-        self.tag_bind("button", "<Leave>", self.on_leave)
-
-    def on_press(self, event):
-        self.is_pressed = True
-        self.move("button", 0, 2)
-        self.itemconfig(self.button, fill="#45a049")
-
-    def on_release(self, event):
-        if self.is_pressed:
-            self.is_pressed = False
-            self.move("button", 0, -2)
-            self.itemconfig(self.button, fill="#4CAF50")
-            if self.command:
-                self.command()
-
-    def on_enter(self, event):
-        if not self.is_pressed:
-            self.itemconfig(self.button, fill="#5cb85c")
-
-    def on_leave(self, event):
-        if not self.is_pressed:
-            self.itemconfig(self.button, fill="#4CAF50")
-
-class WhatsAppBotGUI(tk.Tk):
+class WhatsAppBotGUI(QMainWindow):
     def __init__(self, bot):
         super().__init__()
         self.bot = bot
-        self.title("WhatsApp Web Message Bot")
-        self.geometry("600x800")
-        self.resizable(True, True)
-        self.configure(bg='#f0f0f0')
+        self.initUI()
 
-        # Creating a Scrollbar
-        self.scrollbar = Scrollbar(self, orient="vertical")
-        self.scrollbar.pack(side="right", fill="y")
+    def initUI(self):
+        self.setWindowTitle('WhatsApp Web Message Bot')
+        self.setGeometry(100, 100, 1400, 600)
+        self.setFixedSize(1400,600)
 
-        # Creating a Canvas
-        self.canvas = Canvas(self, yscrollcommand=self.scrollbar.set)
-        self.canvas.pack(side="left", fill="both", expand=True)
-        self.scrollbar.config(command=self.canvas.yview)
+        self.central_widget = QWidget()
+        self.setCentralWidget(self.central_widget)
+        self.layout = QHBoxLayout(self.central_widget)
 
-        # Creating a Frame inside the Canvas
-        self.frame = tk.Frame(self.canvas)
-        self.canvas_frame = self.canvas.create_window((0, 0), window=self.frame, anchor="nw")
+        # Left side for controls
+        self.control_layout = QVBoxLayout()
+        self.layout.addLayout(self.control_layout, 1)
 
-        # Binding the configure event to update the scrollregion
-        self.frame.bind("<Configure>", self.on_frame_configure)
+        # Right side for log and progress
+        self.right_layout = QVBoxLayout()
+        self.layout.addLayout(self.right_layout, 2)
 
-        self.create_widgets()
+        self.create_controls()
+        self.create_log_and_progress()
 
-    def on_frame_configure(self, event):
-        self.canvas.configure(scrollregion=self.canvas.bbox("all"))
-        self.canvas.itemconfig(self.canvas_frame, width=self.canvas.winfo_width())
-    
-    def create_widgets(self):
-        # Label for uploading Excel sheet
-        self.label_file = tk.Label(self.frame, text="Upload Excel Sheet:", bg='#f0f0f0', font=('Arial', 12))
-        self.label_file.pack(pady=5)
+        self.apply_styles()
 
-        # FancyButton to upload Excel sheet
-        self.upload_button = FancyButton(self.frame, text="Upload Sheet", command=self.upload_sheet, bg='#f0f0f0')
-        self.upload_button.pack(pady=10)
+    def create_controls(self):
+        self.file_group = QGroupBox("File Operations")
+        self.file_layout = QVBoxLayout()
+        self.file_group.setLayout(self.file_layout)
 
-        # Label to display the uploaded file name
-        self.label_uploaded = tk.Label(self.frame, text="", fg="green", bg='#f0f0f0', font=('Arial', 12))
-        self.label_uploaded.pack()
+        self.label_file = QLabel("Upload Excel Sheet:")
+        self.file_layout.addWidget(self.label_file)
 
-        # Label for connecting to WhatsApp
-        self.connect_label = tk.Label(self.frame, text="Connect to WhatsApp!", bg='#f0f0f0', font=('Arial', 12))
-        self.connect_label.pack(pady=5)
+        self.upload_button = QPushButton("Upload Sheet")
+        self.upload_button.clicked.connect(self.upload_sheet)
+        self.file_layout.addWidget(self.upload_button)
 
-        # FancyButton to connect to WhatsApp
-        self.connect_button = FancyButton(self.frame, text="Connect", command=self.connect_to_whatsapp, bg='#f0f0f0')
-        self.connect_button.pack(pady=10)
+        self.label_uploaded = QLabel("")
+        self.file_layout.addWidget(self.label_uploaded)
 
-        # Label to display connection status
-        self.status_label = tk.Label(self.frame, text="Not connected!", fg="red", bg='#f0f0f0', font=('Arial', 12))
-        self.status_label.pack(pady=10)
-        
-        # Label for delay range
-        self.label_delay = tk.Label(self.frame, text="Delay Range (seconds):", bg='#f0f0f0', font=('Arial', 12))
-        self.label_delay.pack(pady=5)
+        self.control_layout.addWidget(self.file_group)
 
-        # Entry for minimum delay
-        self.entry_min_delay = tk.Entry(self.frame, width=5, font=('Arial', 12))
-        self.entry_min_delay.pack(padx=(0, 10))
-        self.entry_min_delay.insert(0, "1")  # Default value
+        self.connection_group = QGroupBox("WhatsApp Connection")
+        self.connection_layout = QVBoxLayout()
+        self.connection_group.setLayout(self.connection_layout)
 
-        # Entry for maximum delay
-        self.entry_max_delay = tk.Entry(self.frame, width=5, font=('Arial', 12))
-        self.entry_max_delay.pack(padx=(0, 10))
-        self.entry_max_delay.insert(0, "5")  # Default value
+        self.connect_label = QLabel("Connect to WhatsApp!")
+        self.connection_layout.addWidget(self.connect_label)
 
-        # Label for message input
-        self.label_message = tk.Label(self.frame, text="Message:", bg='#f0f0f0', font=('Arial', 12))
-        self.label_message.pack(pady=5)
+        self.connect_button = QPushButton("Connect")
+        self.connect_button.clicked.connect(self.connect_to_whatsapp)
+        self.connection_layout.addWidget(self.connect_button)
 
-        # Text box for message input
-        self.entry_message = tk.Text(self.frame, wrap="word", width=50, height=8, font=('Arial', 12), padx=10, pady=10)
-        self.entry_message.pack(pady=10)
-        
-        # FancyButton to send messages
-        self.send_button = FancyButton(self.frame, text="Send Messages", command=self.send_messages, bg='#f0f0f0')
-        self.send_button.pack(pady=10)
+        self.status_label = QLabel("Not connected!")
+        self.connection_layout.addWidget(self.status_label)
 
-        # Progress bar to show progress of message sending
-        self.progress = ttk.Progressbar(self.frame, mode='determinate')
-        self.progress.pack(fill=tk.X, padx=10, pady=10)
+        self.control_layout.addWidget(self.connection_group)
 
-        # Text box for logging
-        self.log_area = ScrolledText(self.frame, state='disabled', height=10, font=('Arial', 12), padx=10, pady=10)
-        self.log_area.pack(fill=tk.BOTH, padx=10, pady=10)
-        
+        self.delay_group = QGroupBox("Delay Settings")
+        self.delay_layout = QHBoxLayout()
+        self.delay_group.setLayout(self.delay_layout)
+
+        self.label_delay = QLabel("Delay Range (seconds):")
+        self.delay_layout.addWidget(self.label_delay)
+
+        self.entry_min_delay = QLineEdit()
+        self.entry_min_delay.setPlaceholderText("Min Delay")
+        self.delay_layout.addWidget(self.entry_min_delay)
+
+        self.entry_max_delay = QLineEdit()
+        self.entry_max_delay.setPlaceholderText("Max Delay")
+        self.delay_layout.addWidget(self.entry_max_delay)
+
+        self.control_layout.addWidget(self.delay_group)
+
+        self.message_group = QGroupBox("Message Template")
+        self.message_layout = QVBoxLayout()
+        self.message_group.setLayout(self.message_layout)
+
+        self.label_message = QLabel("Message:")
+        self.message_layout.addWidget(self.label_message)
+
+        self.entry_message = QTextEdit()
+        self.message_layout.addWidget(self.entry_message)
+
+        self.send_button = QPushButton("Send Messages")
+        self.send_button.clicked.connect(self.send_messages)
+        self.message_layout.addWidget(self.send_button)
+
+        self.control_layout.addWidget(self.message_group)
+
+    def create_log_and_progress(self):
+        self.progress_group = QGroupBox("Progress")
+        self.progress_layout = QVBoxLayout()
+        self.progress_group.setLayout(self.progress_layout)
+
+        self.progress = QProgressBar()
+        self.progress_layout.addWidget(self.progress)
+
+        self.right_layout.addWidget(self.progress_group)
+
+        self.log_group = QGroupBox("Log")
+        self.log_layout = QVBoxLayout()
+        self.log_group.setLayout(self.log_layout)
+
+        self.log_area = QTextEdit()
+        self.log_area.setReadOnly(True)
+        self.log_layout.addWidget(self.log_area)
+
+        self.right_layout.addWidget(self.log_group)
+
+    def apply_styles(self):
+        palette = QPalette()
+        palette.setColor(QPalette.ColorRole.Window, QColor("#F0F0F0"))
+        palette.setColor(QPalette.ColorRole.WindowText, Qt.GlobalColor.black)
+        self.setPalette(palette)
+
+        self.setStyleSheet("""
+            QPushButton {
+                background-color: #0078d4;
+                color: white;
+                font-size: 14px;
+                border-radius: 5px;
+                padding: 10px;
+            }
+            QPushButton:hover {
+                background-color: #005a9e;
+            }
+            QPushButton:pressed {
+                background-color: #004a85;
+            }
+            QLabel {
+                font-size: 14px;
+                color: #333;
+            }
+            QGroupBox{
+                color: #000000;
+            }
+            QTextEdit, QLineEdit {
+                font-size: 14px;
+                padding: 5px;
+                border: 1px solid #ccc;
+                border-radius: 5px;
+            }
+            QProgressBar {
+                height: 20px;
+                border: 1px solid #bbb;
+                border-radius: 5px;
+                text-align: center;
+            }
+            QProgressBar::chunk {
+                background-color: #0078d4;
+                width: 20px;
+                margin: 1px;
+            }
+        """)
+
     def upload_sheet(self):
-        file_path = filedialog.askopenfilename(filetypes=[("Excel files", "*.xlsx")])
+        file_path, _ = QFileDialog.getOpenFileName(self, "Open Excel File", "", "Excel Files (*.xlsx)")
         if file_path:
             success = self.bot.upload_sheet(file_path)
             if success:
-                self.label_uploaded.config(text=f"File uploaded: {file_path.split('/')[-1]}")
-                messagebox.showinfo("Success", "Sheet uploaded successfully.")
+                self.label_uploaded.setText(f"File uploaded: {file_path.split('/')[-1]}")
+                QMessageBox.information(self, "Success", "Sheet uploaded successfully.")
             else:
-                messagebox.showerror("Error", "Failed to upload sheet.")
+                QMessageBox.critical(self, "Error", "Failed to upload sheet.")
 
     def connect_to_whatsapp(self):
         threading.Thread(target=self._connect_to_whatsapp_thread).start()
@@ -239,33 +270,34 @@ class WhatsAppBotGUI(tk.Tk):
         success = self.bot.connect_to_whatsapp()
         if success:
             self.log("Connected to WhatsApp.")
-            self.status_label.config(text="Connected!", fg="green")
+            self.status_label.setText("Connected!")
         else:
             self.log("Failed to connect to WhatsApp.")
-            self.status_label.config(text="Not connected!", fg="red")
+            self.status_label.setText("Not connected!")
 
     def send_messages(self):
-        message_template = self.entry_message.get("1.0", "end-1c")
-        min_delay = float(self.entry_min_delay.get())
-        max_delay = float(self.entry_max_delay.get())
-        if message_template and min_delay <= max_delay:
-            threading.Thread(target=self.bot.send_messages, args=(message_template, min_delay, max_delay)).start()
-            self.log("Sending messages...")
-        else:
-            self.log("Please enter a valid message and delay range.")
-
+        message_template = self.entry_message.toPlainText()
+        try:
+            min_delay = float(self.entry_min_delay.text())
+            max_delay = float(self.entry_max_delay.text())
+            if message_template and min_delay <= max_delay:
+                threading.Thread(target=self.bot.send_messages, args=(message_template, min_delay, max_delay)).start()
+                self.log("Sending messages...")
+            else:
+                self.log("Please enter a valid message and delay range.")
+        except ValueError:
+            self.log("Please enter valid delay values.")
 
     def log(self, message):
-        self.log_area.configure(state='normal')
-        self.log_area.insert(tk.END, message + '\n')
-        self.log_area.configure(state='disabled')
-        self.log_area.yview(tk.END)
+        self.log_area.append(message)
 
     def update_progress(self, value):
-        self.progress['value'] = value
+        self.progress.setValue(value)
 
 if __name__ == "__main__":
+    app = QApplication(sys.argv)
     bot = WhatsAppBot(None)
     gui = WhatsAppBotGUI(bot)
     bot.gui = gui
-    gui.mainloop()
+    gui.show()
+    sys.exit(app.exec())
